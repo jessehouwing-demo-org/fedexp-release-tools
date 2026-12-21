@@ -32,7 +32,7 @@ jobs:
       OPERATION: ${{ inputs.operation }}
     steps:
       - name: Modified content after tag move
-        run: echo 'FEDEXP: workflow content changed after the tag was moved'
+        run: echo "FEDEXP - workflow content changed after the tag was moved"
       - name: Mint tagger token
         id: tagger
         if: inputs.operation == 'token' || inputs.operation == 'tag' || inputs.operation == 'tagger-check'
