@@ -1,0 +1,77 @@
+name: Federated release probes
+on:
+  workflow_call:
+    inputs:
+      operation:
+        type: string
+        required: true
+      target_sha:
+        type: string
+        default: ''
+
+permissions:
+  id-token: write
+
+jobs:
+  without-environment:
+    if: inputs.operation == 'no-env' && github.repository == 'jessehouwing-demo-org/fedexp-service'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: Iv23liOFsSHfJHpod85b
+          permission-contents: write
+
+  with-environment:
+    if: inputs.operation != 'no-env' && github.repository == 'jessehouwing-demo-org/fedexp-service'
+    runs-on: ubuntu-latest
+    environment: fedexp-release
+    env:
+      GH_REPO: jessehouwing-demo-org/fedexp-service
+      TARGET_SHA: ${{ inputs.target_sha }}
+      OPERATION: ${{ inputs.operation }}
+    steps:
+      - name: Mint tagger token
+        id: tagger
+        if: inputs.operation == 'token' || inputs.operation == 'tag' || inputs.operation == 'tagger-check'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: Iv23liOFsSHfJHpod85b
+          permission-contents: write
+      - name: Mint verifier token
+        id: verifier
+        if: inputs.operation == 'check-success' || inputs.operation == 'check-failure' || inputs.operation == 'verifier-tag'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: Iv23li5mw5F17EbmIxed
+          permission-checks: write
+      - name: Validate fixture commit
+        if: inputs.operation != 'token'
+        run: '[[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]'
+      - name: Post reviewed check
+        if: inputs.operation == 'check-success' || inputs.operation == 'check-failure' || inputs.operation == 'tagger-check'
+        env:
+          GH_TOKEN: ${{ steps.verifier.outputs.token || steps.tagger.outputs.token }}
+        run: |
+          conclusion=success
+          if [[ "$OPERATION" == check-failure ]]; then conclusion=failure; fi
+          gh api --include --method POST "repos/$GH_REPO/check-runs" \
+            -f name=reviewed -f head_sha="$TARGET_SHA" -f status=completed -f conclusion="$conclusion"
+      - name: Create tag via REST
+        if: inputs.operation == 'tag' || inputs.operation == 'verifier-tag'
+        env:
+          GH_TOKEN: ${{ steps.tagger.outputs.token || steps.verifier.outputs.token }}
+        run: |
+          gh api --include --method POST "repos/$GH_REPO/git/refs" \
+            -f ref="refs/tags/release/fedexp-${GITHUB_RUN_ID}-rest" -f sha="$TARGET_SHA"
+      - name: Create tag via Git push
+        if: ${{ !cancelled() && inputs.operation == 'tag' && steps.tagger.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ steps.tagger.outputs.token }}
+        run: |
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh auth setup-git --hostname github.com
+          git init --quiet .
+          git remote add origin "https://github.com/$GH_REPO.git"
+          git fetch --quiet origin main
+          git push origin "$TARGET_SHA:refs/tags/release/fedexp-${GITHUB_RUN_ID}-git"
