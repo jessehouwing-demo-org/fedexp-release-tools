@@ -1,0 +1,8 @@
+{
+  "name": "fedexp-tagger",
+  "url": "https://github.com/jessehouwing-demo-org/fedexp-service",
+  "hook_attributes": {"active": false},
+  "public": false,
+  "default_permissions": {"contents": "write"},
+  "default_events": []
+}
